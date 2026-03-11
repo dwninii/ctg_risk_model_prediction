@@ -1,0 +1,7 @@
+data/
+outputs/models/
+outputs/results/feature_matrix.csv
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
