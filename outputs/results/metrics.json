@@ -1,0 +1,26 @@
+{
+  "oof_auc": 0.6505,
+  "oof_ap": 0.4749,
+  "oof_brier": 0.214,
+  "fold_aucs": [
+    0.675,
+    0.6709,
+    0.6985,
+    0.7762,
+    0.72
+  ],
+  "fold_auc_std": 0.0383,
+  "optimal_threshold": 0.3217,
+  "sensitivity": 0.791,
+  "specificity": 0.4853,
+  "ppv": 0.4204,
+  "npv": 0.8311,
+  "f1": 0.549,
+  "tp": 140,
+  "fp": 193,
+  "tn": 182,
+  "fn": 37,
+  "n_patients": 552,
+  "n_acidosis": 177,
+  "n_normal": 375
+}
