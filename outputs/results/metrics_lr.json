@@ -1,0 +1,34 @@
+{
+  "meta_model": "logistic_regression",
+  "oof_auc": 0.705,
+  "oof_ap": 0.5218,
+  "oof_brier": 0.2337,
+  "fold_aucs": [
+    0.7263,
+    0.752,
+    0.6543,
+    0.7989,
+    0.735
+  ],
+  "fold_auc_std": 0.0468,
+  "optimal_threshold": 0.4891,
+  "sensitivity": 0.7345,
+  "specificity": 0.5947,
+  "ppv": 0.461,
+  "npv": 0.8259,
+  "f1": 0.5664,
+  "tp": 130,
+  "fp": 152,
+  "tn": 223,
+  "fn": 47,
+  "n_patients": 552,
+  "n_acidosis": 177,
+  "n_normal": 375,
+  "best_Cs": [
+    0.001,
+    1.0,
+    0.001,
+    0.001,
+    0.001
+  ]
+}

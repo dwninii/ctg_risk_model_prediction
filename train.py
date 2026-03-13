@@ -3,22 +3,14 @@ train.py
 ════════
 Main entry point for the CTG fetal acidosis risk prediction pipeline.
 
-Runs the full pipeline end to end:
-  Step 1 — Feature Engineering   : builds patient-level feature matrix
-  Step 2 — Branch Model Training  : trains 4 LightGBM branch models
-  Step 3 — Final Meta Model       : trains meta LightGBM on branch scores
-  Step 4 — Explainability         : generates all explanation plots and report
-
 Usage:
-  python train.py                  # full pipeline
-  python train.py --skip-features  # skip feature engineering (use saved matrix)
-  python train.py --only-explain   # only run explainability on saved models
-  python train.py --no-plots       # skip all plots (faster, CI/server use)
-
-Outputs:
-  outputs/models/   — saved branch and final models
-  outputs/plots/    — all evaluation and explainability plots
-  outputs/results/  — metrics JSON, feature matrix CSV, explanation report CSV
+  python train.py                        # full pipeline, LightGBM meta model
+  python train.py --meta lr              # use Logistic Regression meta model
+  python train.py --meta lgbm            # use LightGBM meta model (default)
+  python train.py --skip-features        # skip feature engineering
+  python train.py --only-explain         # only run explainability
+  python train.py --no-plots             # save plots silently
+  python train.py --meta lr --no-plots   # combine flags
 """
 
 import os
@@ -63,6 +55,12 @@ def parse_args():
         description="CTG Fetal Acidosis Risk Prediction — Training Pipeline"
     )
     parser.add_argument(
+        "--meta",
+        choices=["lgbm", "lr"],
+        default="lgbm",
+        help="Meta model type: lgbm (LightGBM, default) or lr (Logistic Regression)",
+    )
+    parser.add_argument(
         "--skip-features",
         action="store_true",
         help="Skip feature engineering and load saved feature matrix from disk",
@@ -75,7 +73,7 @@ def parse_args():
     parser.add_argument(
         "--no-plots",
         action="store_true",
-        help="Disable all matplotlib plots (useful for CI or headless servers)",
+        help="Disable all matplotlib pop-ups (plots still saved to disk)",
     )
     return parser.parse_args()
 
@@ -85,15 +83,13 @@ def parse_args():
 # ══════════════════════════════════════════════════════════════════════════════
 
 def step1_feature_engineering(skip=False):
-    """Build the patient-level feature matrix from raw CSVs."""
     banner("STEP 1 — FEATURE ENGINEERING")
     t = time.time()
 
     if skip:
         if not os.path.exists(FEATURE_MATRIX_PATH):
-            print("  ERROR: --skip-features was set but no saved feature matrix found.")
+            print("  ERROR: --skip-features set but no saved feature matrix found.")
             print(f"  Expected: {FEATURE_MATRIX_PATH}")
-            print("  Run without --skip-features first.")
             sys.exit(1)
         import pandas as pd
         feature_matrix = pd.read_csv(FEATURE_MATRIX_PATH)
@@ -110,7 +106,6 @@ def step1_feature_engineering(skip=False):
 
 
 def step2_branch_training(feature_matrix, no_plots=False):
-    """Train 4 branch LightGBM models and produce meta-feature matrix."""
     banner("STEP 2 — BRANCH MODEL TRAINING")
     t = time.time()
 
@@ -126,24 +121,26 @@ def step2_branch_training(feature_matrix, no_plots=False):
     return meta_features
 
 
-def step3_final_model(meta_features, no_plots=False):
-    """Train final meta LightGBM and generate evaluation plots."""
-    banner("STEP 3 — FINAL META MODEL")
+def step3_final_model(meta_features, meta="lgbm", no_plots=False):
+    banner(f"STEP 3 — FINAL META MODEL ({meta.upper()})")
     t = time.time()
 
     if no_plots:
         import matplotlib
         matplotlib.use("Agg")
 
-    from model import run_final_model
-    models, metrics, oof_probs = run_final_model(meta_features)
+    if meta == "lr":
+        from model_lr import run_final_model_lr
+        models, metrics, oof_probs = run_final_model_lr(meta_features)
+    else:
+        from model import run_final_model
+        models, metrics, oof_probs = run_final_model(meta_features)
 
     print(f"\n  ✓ Final model complete — {elapsed(t)}")
     return models, metrics, oof_probs
 
 
 def step4_explainability(no_plots=False):
-    """Run explainability pipeline on saved models."""
     banner("STEP 4 — EXPLAINABILITY")
     t = time.time()
 
@@ -162,9 +159,10 @@ def step4_explainability(no_plots=False):
 # SUMMARY
 # ══════════════════════════════════════════════════════════════════════════════
 
-def print_final_summary(metrics, total_time):
+def print_final_summary(metrics, total_time, meta):
     banner("PIPELINE COMPLETE")
     print(f"""
+  Meta Model:        {meta.upper()}
   Dataset
   ───────────────────────────────────────────────
   Patients:          {metrics['n_patients']}
@@ -187,18 +185,24 @@ def print_final_summary(metrics, total_time):
   Confusion Matrix
   ───────────────────────────────────────────────
                    Predicted Normal   Predicted Acidosis
-  Actual Normal        {metrics['tn']:>4}                  {metrics['fp']:>4}
-  Actual Acidosis      {metrics['fn']:>4}                  {metrics['tp']:>4}
+  Actual Normal         {metrics['tn']:>4}                  {metrics['fp']:>4}
+  Actual Acidosis       {metrics['fn']:>4}                  {metrics['tp']:>4}
 
   Outputs
   ───────────────────────────────────────────────
   Models:            outputs/models/
   Plots:             outputs/plots/
-  Metrics:           outputs/results/metrics.json
+  Metrics:           outputs/results/metrics{'_lr' if meta=='lr' else ''}.json
   Explanation:       outputs/results/risk_explanation_report.csv
 
   Total runtime:     {total_time}
 """)
+    if meta == "lr":
+        print("  ── Compare LR vs LightGBM ──────────────────────────────")
+        print("  LR metrics:    outputs/results/metrics_lr.json")
+        print("  LGBM metrics:  outputs/results/metrics.json")
+        print("  LR plots:      outputs/plots/*_lr.png")
+        print("  ────────────────────────────────────────────────────────")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -212,26 +216,25 @@ def main():
 
     print("═" * 65)
     print("  CTG FETAL ACIDOSIS RISK PREDICTION")
-    print("  Multi-Branch LightGBM Pipeline")
+    print(f"  Multi-Branch LightGBM → {args.meta.upper()} Meta Model")
     print("═" * 65)
-    print(f"  Project root: {ROOT}")
-    if args.skip_features: print("  Mode: --skip-features (loading saved matrix)")
-    if args.only_explain:  print("  Mode: --only-explain (explainability only)")
-    if args.no_plots:      print("  Mode: --no-plots (saving plots silently)")
+    print(f"  Project root:  {ROOT}")
+    print(f"  Meta model:    {args.meta.upper()}")
+    if args.skip_features: print("  Mode: --skip-features")
+    if args.only_explain:  print("  Mode: --only-explain")
+    if args.no_plots:      print("  Mode: --no-plots")
 
-    # ── Only explainability ────────────────────────────────────────────────────
     if args.only_explain:
         step4_explainability(no_plots=args.no_plots)
         print(f"\n  Total runtime: {elapsed(total_start)}")
         return
 
-    # ── Full pipeline ──────────────────────────────────────────────────────────
     _, _, feature_matrix = step1_feature_engineering(skip=args.skip_features)
     meta_features        = step2_branch_training(feature_matrix, no_plots=args.no_plots)
-    models, metrics, _   = step3_final_model(meta_features, no_plots=args.no_plots)
+    models, metrics, _   = step3_final_model(meta_features, meta=args.meta,
+                                              no_plots=args.no_plots)
     step4_explainability(no_plots=args.no_plots)
-
-    print_final_summary(metrics, elapsed(total_start))
+    print_final_summary(metrics, elapsed(total_start), args.meta)
 
 
 if __name__ == "__main__":
